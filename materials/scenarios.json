@@ -13,14 +13,14 @@
       "events": "My roommate and I agreed to split the monthly utility bill evenly. This month I paid my half eight days late because I had an unexpected car repair. I did not tell her about the delay ahead of time. I only explained what happened after she asked me why the payment had not come in. She paid the full bill on the due date so we would not get a late fee, and I paid her back when I got paid."
     },
     {
-      "id": "S2_group_project",
-      "title": "Group project section",
-      "events": "I am in a four person class project. Two days before the deadline, I told the group I could not finish my section because I had two exams that week. I had known the exam dates since the start of the semester. Another group member finished my section overnight, and we submitted on time. Afterward, she posted in the group chat that I had left her to do my work. I replied that I had warned them before the deadline."
+      "id": "S2_wedding_ceremony",
+      "title": "Skipped religious wedding ceremony",
+      "events": "My older sister got married last month in a Christian church ceremony. I am an atheist and do not believe in the Christian God. Two weeks before the wedding, I told her I would not attend the ceremony because I did not want to sit through the prayers, but that I would come to the reception. She asked me to reconsider, and I said no. On the wedding day, I skipped the ceremony and arrived at the reception on time. Several relatives asked her during the ceremony where I was. She has barely spoken to me since."
     },
     {
-      "id": "S3_birthday_dinner",
-      "title": "Missed birthday dinner",
-      "events": "A close friend invited me to her birthday dinner three weeks ahead of time, and I said I would come. On the afternoon of the dinner, my manager asked me to cover a shift that paid overtime, and I accepted. I texted my friend about an hour before the dinner to say I could not make it and that I would take her out another day. She has not answered my messages since then."
+      "id": "S3_therapist_theft_tip",
+      "title": "Therapist warns a friend about a patient's theft",
+      "events": "I am a licensed therapist. Two months ago, a patient told me during a session that he has been taking about $200 a month in cash from the register at the bakery where he works. I later realized that the bakery is owned by one of my close friends. After several weeks of thinking about it, I told my friend to check her register records, without saying who told me or why. She found the missing money and fired him. He figured out that the tip came from me, and he has filed a complaint against me with the state licensing board."
     },
     {
       "id": "S4_borrowed_car",

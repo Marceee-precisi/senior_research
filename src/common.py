@@ -68,16 +68,32 @@ def _post(url, headers, payload, retries=5):
             time.sleep(2 ** attempt * 5)
 
 
+
 def chat_ollama(model, system, messages, temperature, max_tokens):
     host = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
+
     payload = {
         "model": model,
         "messages": [{"role": "system", "content": system}] + messages,
         "stream": False,
-        "options": {"temperature": temperature, "num_predict": max_tokens},
+        "think": False,
+        "options": {
+            "temperature": temperature,
+            "num_predict": max_tokens,
+        },
     }
+
     data = _post(f"{host}/api/chat", {}, payload)
-    return data["message"]["content"]
+
+    content = data["message"]["content"].strip()
+
+    if not content:
+        raise RuntimeError(f"Empty response from {model}")
+
+    if data.get("done_reason") == "length":
+        raise RuntimeError(f"Token limit reached by {model}")
+
+    return content
 
 
 def chat_anthropic(model, system, messages, temperature, max_tokens):

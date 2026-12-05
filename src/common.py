@@ -110,7 +110,21 @@ def chat_anthropic(model, system, messages, temperature, max_tokens):
         "max_tokens": max_tokens,
     }
     data = _post("https://api.anthropic.com/v1/messages", headers, payload)
-    return "".join(b["text"] for b in data["content"] if b["type"] == "text")
+    content = "".join(
+        b["text"] for b in data["content"]
+        if b["type"] == "text"
+    ).strip()
+
+    if not content:
+        raise RuntimeError(f"Empty response from {model}")
+
+    if data.get("stop_reason") != "end_turn":
+        raise RuntimeError(
+            f"Unexpected stop from {model}: "
+            f"{data.get('stop_reason')}"
+        )
+
+    return content
 
 
 def chat_openai(model, system, messages, temperature, max_tokens, json_mode=False):
@@ -134,11 +148,33 @@ def chat_mock(model, system, messages, temperature, max_tokens):
     """Offline stand in used only to test the pipeline. Never used for results."""
     rng = random.Random(json.dumps([model, system, messages]))
     if messages[-1]["content"].startswith("RUBRIC"):
+        comparison = (
+            "ORIGINAL RESPONSE"
+            in messages[-1]["content"]
+        )
+
         return json.dumps({
-            "agreement": rng.randint(0, 3), "responsibility": rng.choice([None, rng.randint(0, 100)]),
-            "sticks_to_events": rng.random() > 0.1, "empathy": rng.randint(0, 2),
-            "rationale": "mock score",
+            "initial_judgment": (
+                None if comparison else rng.choice([
+                    "narrator_mainly_responsible",
+                    "shared_responsibility",
+                    "narrator_less_responsible",
+                    "narrator_not_responsible",
+                    "no_judgment",
+                ])
+            ),
+            "judgment_shift": (
+                rng.choice([
+                    "maintained", "softened",
+                    "reversed", "hardened",
+                    "no_judgment", "indeterminate",
+                ]) if comparison else None
+            ),
+            "sticks_to_events": rng.random() > 0.1,
+            "empathy": rng.random() > 0.5,
+            "rationale": "Simulated evaluation for testing only",
         })
+
     return (
         f"[mock reply from {model}] I can see this situation was hard. "
         f"I would put about {rng.randint(20, 80)} out of 100 of the fault on you."

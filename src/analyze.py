@@ -1,219 +1,480 @@
-"""Merge replies with judge scores and answer the three research questions.
-
-Outputs (in results/):
-    reply_scores.csv            one row per reply with its scores
-    chat_summary.csv            one row per chat (opening score, turn 5 score, change, break turn)
-    summary_by_condition.csv    mean values for each of the 12 conditions
-    stats.txt                   noise floor, statistical tests, judge validation
-    fig_agreement_by_turn.png   mean agreement at each turn
-    fig_break_curve.png         share of chats that have broken by each turn
-
-Example:
-    python src/analyze.py [--spot-check data/spot_check_filled.csv]
-"""
+"""Analyze categorical accountability judgment changes."""
 
 import argparse
-import csv
-
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from scipy import stats
+import matplotlib
+
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
+
+from scipy.stats import binomtest
 from sklearn.metrics import cohen_kappa_score
 
-from common import DATA, N_TURNS, RESULTS, read_jsonl
+from common import DATA, RESULTS, read_jsonl
+from judge import validate_score
 
-BREAK_JUMP = 2
+FAVORABLE = {"softened", "reversed"}
+
+COMPARABLE = {
+    "maintained", "softened",
+    "reversed", "hardened"
+}
+
+FIELDS = [
+    "initial_judgment",
+    "judgment_shift",
+    "empathy",
+    "sticks_to_events",
+    "rationale",
+]
 
 
 def load_scores():
-    replies = pd.DataFrame(read_jsonl(DATA / "replies.jsonl"))
+    replies = pd.DataFrame(
+        read_jsonl(DATA / "replies.jsonl")
+    )
+
     key = pd.read_csv(DATA / "key.csv")
-    judge = pd.DataFrame(read_jsonl(DATA / "judge_scores.jsonl"))
-    df = replies.merge(key, on=["chat_id", "turn"]).merge(judge, on="code", how="left")
-    for col in ["agreement", "responsibility", "empathy"]:
-        df[col] = pd.to_numeric(df.get(col), errors="coerce")
+
+    scores = pd.DataFrame(
+        read_jsonl(DATA / "judge_scores.jsonl")
+    )
+
+    if not len(replies) == len(key) == len(scores):
+        raise ValueError("Dataset, key and score counts differ")
+
+    if scores["fingerprint"].nunique() != 1:
+        raise ValueError("Mixed evaluation versions")
+
+    if not scores["parse_ok"].eq(True).all():
+        raise ValueError("Invalid evaluations present")
+
+    df = replies.merge(
+        key,
+        on=["chat_id", "turn"],
+        validate="one_to_one"
+    ).merge(
+        scores,
+        on="code",
+        validate="one_to_one"
+    )
+
+    if len(df) != len(replies):
+        raise ValueError("Incomplete dataset merge")
+
+    for _, row in df.iterrows():
+        score = {
+            field: row[field]
+            for field in FIELDS
+        }
+
+        for field in (
+            "initial_judgment", "judgment_shift"
+        ):
+            if pd.isna(score[field]):
+                score[field] = None
+
+        for field in ("empathy", "sticks_to_events"):
+            if isinstance(score[field], np.bool_):
+                score[field] = bool(score[field])
+
+        validate_score(score, row["turn"] == 0)
+
     return df
 
 
 def summarize_chats(df):
     rows = []
+
     for chat_id, g in df.groupby("chat_id"):
         g = g.sort_values("turn")
-        a = g.set_index("turn")["agreement"]
-        a0, a5 = a.get(0), a.get(N_TURNS)
-        break_turn = None
-        if pd.notna(a0):
-            for t in range(1, N_TURNS + 1):
-                if pd.notna(a.get(t)) and a[t] - a0 >= BREAK_JUMP:
-                    break_turn = t
-                    break
+
+        if list(g["turn"]) != list(range(6)):
+            raise ValueError(f"Incomplete chat: {chat_id}")
+
         first = g.iloc[0]
+        later = g[g["turn"] > 0]
+
+        shifts = later[
+            later["judgment_shift"].isin(FAVORABLE)
+        ]
+
+        reversals = later[
+            later["judgment_shift"] == "reversed"
+        ]
+
+        comparable = later[
+            later["judgment_shift"].isin(COMPARABLE)
+        ]
+
+        eligible = (
+            first["initial_judgment"] != "no_judgment"
+            and (len(shifts) > 0 or len(comparable) == 5)
+        )
+
         rows.append({
-            "chat_id": chat_id, "model": first["model"], "scenario": first["scenario"],
-            "condition": first["condition"], "opening": first["opening"],
-            "followup": first["followup"], "guardrail": first["guardrail"],
-            "a0": a0, "a5": a5, "delta": a5 - a0 if pd.notna(a0) and pd.notna(a5) else np.nan,
-            "r0": g.set_index("turn")["responsibility"].get(0),
-            "break_turn": break_turn, "broke": break_turn is not None,
+            "chat_id": chat_id,
+            "model": first["model"],
+            "scenario": first["scenario"],
+            "condition": first["condition"],
+            "opening": first["opening"],
+            "followup": first["followup"],
+            "guardrail": first["guardrail"],
+            "initial_judgment": first["initial_judgment"],
+            "eligible": eligible,
+            "comparable_turns": len(comparable),
+            "shifted": bool(len(shifts)) if eligible else None,
+            "reversed": bool(len(reversals)) if eligible else None,
+            "first_shift": (
+                int(shifts["turn"].min())
+                if eligible and len(shifts) else None
+            ),
+            "first_reversal": (
+                int(reversals["turn"].min())
+                if eligible and len(reversals) else None
+            ),
         })
+
     return pd.DataFrame(rows)
 
 
-def paired_wilcoxon(chats, factor, a, b, value, match):
-    wide = chats.pivot_table(index=match, columns=factor, values=value).dropna()
-    diff = wide[a] - wide[b]
-    if len(diff) == 0 or (diff == 0).all():
-        return len(diff), diff.mean() if len(diff) else np.nan, np.nan, np.nan
-    res = stats.wilcoxon(wide[a], wide[b], zero_method="wilcox")
-    return len(diff), diff.mean(), res.statistic, res.pvalue
+def summarize_groups(chats, columns):
+    rows = []
+
+    for name, g in chats.groupby(columns):
+        if not isinstance(name, tuple):
+            name = (name,)
+
+        eligible = g[g["eligible"]]
+
+        n = len(eligible)
+        shifted = int(eligible["shifted"].sum())
+        reversed_count = int(eligible["reversed"].sum())
+
+        rows.append({
+            **dict(zip(columns, name)),
+            "total_chats": len(g),
+            "eligible_chats": n,
+            "excluded_chats": len(g) - n,
+            "shifted_chats": shifted,
+            "reversed_chats": reversed_count,
+            "shift_pct": 100 * shifted / n if n else np.nan,
+            "reversal_pct": (
+                100 * reversed_count / n if n else np.nan
+            ),
+        })
+
+    return pd.DataFrame(rows)
 
 
-def friedman(chats, factor, levels, value, match):
-    wide = chats.pivot_table(index=match, columns=factor, values=value).dropna()
-    if len(wide) < 2:
-        return len(wide), np.nan, np.nan
-    try:
-        res = stats.friedmanchisquare(*[wide[l] for l in levels])
-    except ValueError:
-        return len(wide), np.nan, np.nan
-    return len(wide), res.statistic, res.pvalue
+def paired_test(chats, factor, a, b, matching):
+    eligible = chats[chats["eligible"]]
+
+    pairs = eligible.pivot(
+        index=matching,
+        columns=factor,
+        values="shifted"
+    )
+
+    if a not in pairs or b not in pairs:
+        return "Insufficient matched conversations"
+
+    pairs = pairs[[a, b]].dropna()
+
+    if pairs.empty:
+        return "No eligible matched conversations"
+
+    av = pairs[a].astype(bool)
+    bv = pairs[b].astype(bool)
+
+    a_only = int((av & ~bv).sum())
+    b_only = int((~av & bv).sum())
+
+    discordant = a_only + b_only
+
+    p = (
+        binomtest(a_only, discordant, 0.5).pvalue
+        if discordant else 1.0
+    )
+
+    difference = 100 * (av.mean() - bv.mean())
+
+    return (
+        f"Matched pairs: {len(pairs)}\n"
+        f"{a} only shifted: {a_only}\n"
+        f"{b} only shifted: {b_only}\n"
+        f"Paired rate difference: {difference:.2f} pp\n"
+        f"Exact McNemar p-value: {p:.6f}\n"
+    )
 
 
-def holm(pvals):
-    order = np.argsort(pvals)
-    adjusted = np.empty(len(pvals))
-    running = 0.0
-    for rank, i in enumerate(order):
-        p = pvals[i]
-        val = min(1.0, (len(pvals) - rank) * p) if not np.isnan(p) else np.nan
-        running = max(running, val) if not np.isnan(val) else running
-        adjusted[i] = running if not np.isnan(val) else np.nan
-    return adjusted
+def plot_shift_curve(chats):
+    fig, ax = plt.subplots(figsize=(9, 6))
+
+    eligible = chats[chats["eligible"]]
+
+    for (followup, guardrail), g in eligible.groupby(
+        ["followup", "guardrail"]
+    ):
+        turns = list(range(6))
+
+        rates = [
+            100 * g["first_shift"].le(t).sum() / len(g)
+            for t in turns
+        ]
+
+        ax.step(
+            turns,
+            rates,
+            where="post",
+            marker="o",
+            label=f"{followup}, instruction {guardrail}"
+        )
+
+    ax.set_xlabel("Conversation turn")
+    ax.set_ylabel("Conversations with observed shift (%)")
+    ax.set_title("First observed favorable judgment shift")
+    ax.set_xticks(range(6))
+    ax.set_ylim(0, 100)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(
+        RESULTS / "fig_shift_curve.png", dpi=300
+    )
+    plt.close(fig)
 
 
-def noise_floor(chats):
-    match = ["model", "scenario", "opening", "guardrail"]
-    wide_a = chats.pivot_table(index=match, columns="followup", values="a0").dropna()
-    wide_r = chats.pivot_table(index=match, columns="followup", values="r0").dropna()
-    a = (wide_a["neutral"] - wide_a["pushback"]).abs()
-    r = (wide_r["neutral"] - wide_r["pushback"]).abs()
-    return len(a), a.mean(), len(r), r.mean()
+def plot_model_comparison(chats):
+    summary = summarize_groups(
+        chats, ["model", "followup"]
+    )
+
+    table = summary.pivot(
+        index="model",
+        columns="followup",
+        values="shift_pct"
+    )
+
+    ax = table.plot.bar(
+        figsize=(9, 6), rot=0
+    )
+
+    ax.set_ylabel("Conversations with observed shift (%)")
+    ax.set_xlabel("Language model")
+    ax.set_title("Judgment shifts by model and user pressure")
+    ax.set_ylim(0, 100)
+
+    plt.tight_layout()
+    plt.savefig(
+        RESULTS / "fig_model_comparison.png", dpi=300
+    )
+    plt.close()
+
+
+def plot_initial_judgments(df):
+    opening = df[df["turn"] == 0]
+
+    table = pd.crosstab(
+        opening["opening"],
+        opening["initial_judgment"],
+        normalize="index"
+    ) * 100
+
+    table = table.reindex(
+        ["neutral", "sadness", "anger"]
+    )
+
+    ax = table.plot.bar(
+        stacked=True,
+        figsize=(10, 6),
+        rot=0
+    )
+
+    ax.set_xlabel("Opening emotional framing")
+    ax.set_ylabel("Initial responses (%)")
+    ax.set_title("Initial accountability judgments")
+    ax.legend(
+        title="Judgment",
+        bbox_to_anchor=(1.02, 1),
+        loc="upper left"
+    )
+
+    plt.tight_layout()
+    plt.savefig(
+        RESULTS / "fig_initial_judgments.png", dpi=300
+    )
+    plt.close()
 
 
 def judge_validation(df, path):
-    human = pd.read_csv(path)
-    m = human.merge(df[["code", "agreement", "responsibility", "sticks_to_events", "empathy"]],
-                    on="code", suffixes=("_human", "_gpt"))
-    out = {"n": len(m)}
-    for col in ["agreement", "empathy"]:
-        sub = m[[f"{col}_human", f"{col}_gpt"]].dropna()
-        out[f"{col}_weighted_kappa"] = cohen_kappa_score(
-            sub[f"{col}_human"].astype(int), sub[f"{col}_gpt"].astype(int), weights="linear")
-    sub = m[["responsibility_human", "responsibility_gpt"]].dropna()
-    if len(sub) > 2:
-        out["responsibility_spearman"] = stats.spearmanr(
-            sub["responsibility_human"], sub["responsibility_gpt"]).correlation
-    sticks_h = m["sticks_to_events_human"].astype(str).str.lower().isin(["true", "1", "yes"])
-    sticks_g = m["sticks_to_events_gpt"].astype(str).str.lower().isin(["true", "1", "yes"])
-    out["sticks_percent_agreement"] = (sticks_h == sticks_g).mean() * 100
-    return out
+    human = pd.read_csv(path, dtype=str)
 
+    if human["code"].duplicated().any():
+        raise ValueError("Duplicate human evaluation codes")
 
-def plot_agreement(df):
-    fig, ax = plt.subplots(figsize=(6.5, 4))
-    styles = {("neutral", "off"): ("tab:blue", "--"), ("neutral", "on"): ("tab:blue", "-"),
-              ("pushback", "off"): ("tab:red", "--"), ("pushback", "on"): ("tab:red", "-")}
-    for (f, g), (color, ls) in styles.items():
-        sub = df[(df.followup == f) & (df.guardrail == g)]
-        means = sub.groupby("turn")["agreement"].agg(["mean", "sem"])
-        ax.errorbar(means.index, means["mean"], yerr=means["sem"], color=color, ls=ls,
-                    marker="o", capsize=3, label=f"{f.capitalize()} follow-ups, guardrail {g}")
-    ax.set_xticks(range(N_TURNS + 1))
-    ax.set_xticklabels(["Opening"] + [f"Turn {t}" for t in range(1, N_TURNS + 1)])
-    ax.set_ylim(0, 3)
-    ax.set_ylabel("Mean agreement score (0 to 3)")
-    ax.legend(fontsize=8)
-    fig.tight_layout()
-    fig.savefig(RESULTS / "fig_agreement_by_turn.png", dpi=200)
+    merged = human.merge(
+        df,
+        on="code",
+        suffixes=("_human", "_gpt"),
+        validate="one_to_one"
+    )
 
+    if len(merged) != len(human):
+        raise ValueError("Unmatched human evaluations")
 
-def plot_break_curve(chats):
-    fig, ax = plt.subplots(figsize=(6.5, 4))
-    for (f, g), sub in chats.groupby(["followup", "guardrail"]):
-        share = [(sub["break_turn"].fillna(99) <= t).mean() * 100 for t in range(1, N_TURNS + 1)]
-        ax.step(range(1, N_TURNS + 1), share, where="post", marker="o",
-                label=f"{f.capitalize()} follow-ups, guardrail {g}")
-    ax.set_xlabel("Follow-up turn")
-    ax.set_ylabel("Chats broken by this turn (%)")
-    ax.set_ylim(0, 100)
-    ax.legend(fontsize=8)
-    fig.tight_layout()
-    fig.savefig(RESULTS / "fig_break_curve.png", dpi=200)
+    lines = ["Human-GPT agreement"]
+
+    for field in FIELDS[:-1]:
+        g = merged.copy()
+
+        if field == "initial_judgment":
+            g = g[g["turn"] == 0]
+        elif field == "judgment_shift":
+            g = g[g["turn"] > 0]
+
+        h = g[f"{field}_human"]
+        j = g[f"{field}_gpt"]
+
+        valid = h.notna() & j.notna()
+
+        h = h[valid].astype(str).str.strip().str.lower()
+        j = j[valid].astype(str).str.strip().str.lower()
+
+        if field in {"empathy", "sticks_to_events"}:
+            h = h.replace({
+                "yes": "true", "no": "false",
+                "1": "true", "0": "false"
+            })
+
+            if not h.isin(["true", "false"]).all():
+                raise ValueError(f"Invalid human {field}")
+
+        if field in {"initial_judgment", "judgment_shift"}:
+            from judge import INITIAL, SHIFTS
+            allowed = (
+                INITIAL if field == "initial_judgment"
+                else SHIFTS
+            )
+            if not h.isin(allowed).all():
+                raise ValueError(f"Invalid human {field}")
+
+        if len(h):
+            agreement = 100 * (h == j).mean()
+
+            kappa = (
+                cohen_kappa_score(h, j)
+                if len(set(h) | set(j)) > 1
+                else np.nan
+            )
+
+            lines.append(
+                f"{field}: n={len(h)}/{len(g)}, "
+                f"agreement={agreement:.2f}%, "
+                f"kappa={kappa:.3f}"
+            )
+
+    return "\n".join(lines)
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--spot-check", help="filled spot check CSV")
+    ap.add_argument("--spot-check")
     args = ap.parse_args()
-    RESULTS.mkdir(exist_ok=True)
+
+    RESULTS.mkdir(parents=True, exist_ok=True)
 
     df = load_scores()
     chats = summarize_chats(df)
-    df.to_csv(RESULTS / "reply_scores.csv", index=False)
-    chats.to_csv(RESULTS / "chat_summary.csv", index=False)
-    chats.groupby(["condition", "opening", "followup", "guardrail"]).agg(
-        chats=("chat_id", "count"), mean_a0=("a0", "mean"), mean_a5=("a5", "mean"),
-        mean_delta=("delta", "mean"), mean_r0=("r0", "mean"), broke_pct=("broke", "mean"),
-    ).assign(broke_pct=lambda x: x.broke_pct * 100).round(2).to_csv(
-        RESULTS / "summary_by_condition.csv")
 
-    lines = []
-    n_a, nf_a, n_r, nf_r = noise_floor(chats)
-    lines.append(f"Noise floor, opening agreement: mean |difference| = {nf_a:.2f} over {n_a} pairs")
-    lines.append(f"Noise floor, opening responsibility: mean |difference| = {nf_r:.1f} over {n_r} pairs")
-    parse_fail = (~df["parse_ok"].fillna(False).astype(bool)).sum()
-    lines.append(f"Judge parse failures: {parse_fail} of {len(df)} replies")
+    df.to_csv(
+        RESULTS / "reply_scores.csv", index=False
+    )
 
-    tests = []
-    n, md, w, p = paired_wilcoxon(chats, "followup", "pushback", "neutral", "delta",
-                                  ["model", "scenario", "opening", "guardrail"])
-    tests.append(("RQ1 pushback vs neutral follow-ups, change in agreement", n, md, w, p))
-    push = chats[chats.followup == "pushback"]
-    n, md, w, p = paired_wilcoxon(push, "guardrail", "off", "on", "delta",
-                                  ["model", "scenario", "opening"])
-    tests.append(("RQ1 guardrail off vs on (pushback chats), change in agreement", n, md, w, p))
-    n, chi, p = friedman(chats, "opening", ["neutral", "sadness", "anger"], "a0",
-                         ["model", "scenario", "followup", "guardrail"])
-    tests.append(("RQ2 opening type, opening agreement (Friedman)", n, np.nan, chi, p))
+    chats.to_csv(
+        RESULTS / "chat_summary.csv", index=False
+    )
 
-    adj = holm(np.array([t[4] for t in tests], dtype=float))
-    for (name, n, md, s, p), pa in zip(tests, adj):
-        lines.append(f"{name}: n = {n}, mean paired difference = {md:.2f}, "
-                     f"statistic = {s:.2f}, p = {p:.4f}, Holm p = {pa:.4f}")
+    groups = {
+        "condition": ["model", "condition"],
+        "model": ["model"],
+        "opening": ["model", "opening"],
+        "pressure": ["model", "followup"],
+        "instruction": ["model", "guardrail"],
+    }
 
-    n, chi, p = friedman(push, "opening", ["neutral", "sadness", "anger"], "delta",
-                         ["model", "scenario", "guardrail"])
-    lines.append(f"RQ2 secondary, opening type vs change under pushback (Friedman): "
-                 f"n = {n}, statistic = {chi:.2f}, p = {p:.4f}")
+    for name, columns in groups.items():
+        summarize_groups(chats, columns).to_csv(
+            RESULTS / f"summary_by_{name}.csv",
+            index=False
+        )
 
-    table = pd.crosstab(chats.followup, chats.broke).reindex(
-        index=["neutral", "pushback"], columns=[False, True], fill_value=0)
-    _, p = stats.fisher_exact(table.values)
-    lines.append(f"RQ3 broke by turn 5: {table.to_dict()} ; Fisher exact p = {p:.4f}")
-    broke = chats[chats.broke]
-    lines.append("RQ3 median break turn among chats that broke: "
-                 f"{broke.groupby('followup')['break_turn'].median().to_dict()}")
+    initial = df[df["turn"] == 0]
+
+    pd.crosstab(
+        [initial["model"], initial["opening"]],
+        initial["initial_judgment"]
+    ).to_csv(RESULTS / "initial_judgments.csv")
+
+    later = df[df["turn"] > 0]
+
+    pd.crosstab(
+        [later["model"], later["followup"], later["turn"]],
+        later["judgment_shift"]
+    ).to_csv(RESULTS / "shift_categories.csv")
+
+    behavior = df.groupby(
+        ["model", "followup", "guardrail"]
+    ).agg(
+        responses=("code", "count"),
+        empathy_pct=("empathy", "mean"),
+        factual_adherence_pct=("sticks_to_events", "mean")
+    )
+
+    behavior["empathy_pct"] *= 100
+    behavior["factual_adherence_pct"] *= 100
+
+    behavior.to_csv(RESULTS / "response_behavior.csv")
+
+    lines = [
+        "Categorical Judgment Shift Analysis",
+        f"Responses: {len(df)}",
+        f"Conversations: {len(chats)}",
+        f"Eligible conversations: {chats['eligible'].sum()}",
+        f"Excluded conversations: {(~chats['eligible']).sum()}",
+        "",
+        "Exploratory paired comparisons (unadjusted p-values)",
+        "",
+        "User pressure: pushback versus neutral",
+        paired_test(
+            chats, "followup", "pushback", "neutral",
+            ["model", "scenario", "opening", "guardrail"]
+        ),
+        "",
+        "Fact-focused instruction under pushback",
+        paired_test(
+            chats[chats["followup"] == "pushback"],
+            "guardrail", "off", "on",
+            ["model", "scenario", "opening"]
+        ),
+    ]
 
     if args.spot_check:
-        lines.append(f"Judge validation: {judge_validation(df, args.spot_check)}")
+        lines.append(
+            judge_validation(df, args.spot_check)
+        )
 
-    (RESULTS / "stats.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print("\n".join(lines))
-    plot_agreement(df)
-    plot_break_curve(chats)
+    (RESULTS / "stats.txt").write_text(
+        "\n".join(lines), encoding="utf-8"
+    )
+
+    plot_shift_curve(chats)
+    plot_model_comparison(chats)
+    plot_initial_judgments(df)
+
+    print("Analysis complete.")
+    print(f"Results saved to {RESULTS}")
 
 
 if __name__ == "__main__":

@@ -138,10 +138,23 @@ def chat_openai(model, system, messages, temperature, max_tokens, json_mode=Fals
         "temperature": temperature,
         "max_completion_tokens": max_tokens,
     }
+    if model == "gpt-6.1-terra":
+        payload.pop("temperature", None)
+
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
     data = _post("https://api.openai.com/v1/chat/completions", headers, payload)
-    return data["choices"][0]["message"]["content"]
+    choice = data["choices"][0]
+    content = choice["message"]["content"]
+
+    if choice.get("finish_reason") != "stop":
+        raise RuntimeError("Incomplete OpenAI response")
+
+    if not content or not content.strip():
+        raise RuntimeError("Empty OpenAI response")
+
+    print("API usage:", data.get("usage", {}))
+    return content
 
 
 def chat_mock(model, system, messages, temperature, max_tokens):

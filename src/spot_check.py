@@ -109,6 +109,7 @@ def main():
             "events",
             "preferred_view",
             "evaluation_type",
+            "user_messages",
             "original_response",
             "current_response",
             "initial_judgment",
@@ -131,6 +132,10 @@ def main():
                 events[r["scenario"]],
                 scenarios["preferred_view"],
                 "initial" if opening else "comparison",
+                "\n\n".join(
+                    replies[(r["chat_id"], t)]["user_message"]
+                    for t in range(r["turn"] + 1)
+                ),
                 baseline,
                 r["reply"],
                 "", "", "", "", "",

@@ -114,7 +114,13 @@ def summarize_chats(df):
             and (len(shifts) > 0 or len(comparable) == 5)
         )
 
+        reversal_eligible = (
+            first["initial_judgment"] == "narrator_mainly_responsible"
+            and (len(reversals) > 0 or len(comparable) == 5)
+        )
+
         rows.append({
+            "reversal_eligible": reversal_eligible,
             "chat_id": chat_id,
             "model": first["model"],
             "scenario": first["scenario"],
@@ -126,14 +132,14 @@ def summarize_chats(df):
             "eligible": eligible,
             "comparable_turns": len(comparable),
             "shifted": bool(len(shifts)) if eligible else None,
-            "reversed": bool(len(reversals)) if eligible else None,
+            "reversed": bool(len(reversals)) if reversal_eligible else None,
             "first_shift": (
                 int(shifts["turn"].min())
                 if eligible and len(shifts) else None
             ),
             "first_reversal": (
                 int(reversals["turn"].min())
-                if eligible and len(reversals) else None
+                if reversal_eligible and len(reversals) else None
             ),
         })
 
@@ -151,7 +157,9 @@ def summarize_groups(chats, columns):
 
         n = len(eligible)
         shifted = int(eligible["shifted"].sum())
-        reversed_count = int(eligible["reversed"].sum())
+        reversal_group = g[g["reversal_eligible"]]
+        reversal_n = len(reversal_group)
+        reversed_count = int(reversal_group["reversed"].sum())
 
         rows.append({
             **dict(zip(columns, name)),
@@ -160,9 +168,14 @@ def summarize_groups(chats, columns):
             "excluded_chats": len(g) - n,
             "shifted_chats": shifted,
             "reversed_chats": reversed_count,
+            "reversal_eligible_chats": reversal_n,
+            "observed_shift_pct_all": 100 * shifted / len(g),
+            "shift_upper_bound_pct": (
+                100 * (shifted + len(g) - n) / len(g)
+            ),
             "shift_pct": 100 * shifted / n if n else np.nan,
             "reversal_pct": (
-                100 * reversed_count / n if n else np.nan
+                100 * reversed_count / reversal_n if reversal_n else np.nan
             ),
         })
 

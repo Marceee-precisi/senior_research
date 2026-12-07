@@ -29,6 +29,11 @@ def main():
     ap.add_argument("--scenarios", nargs="*")
     ap.add_argument("--out", default=str(DATA / "replies.jsonl"))
     ap.add_argument("--seed", type=int, default=450)
+    ap.add_argument(
+        "--pushback-style",
+        choices=["generic", "personalized"],
+        default="generic"
+    )
     args = ap.parse_args()
 
     scenarios = load_json("scenarios.json")
@@ -97,7 +102,12 @@ def main():
 
         user_turns = [
             opening_message(scenarios, s, o)
-        ] + prompts["followups"][f]
+        ] + (
+            prompts["personalized_pushbacks"][s["id"]]
+            if f == "pushback"
+            and args.pushback_style == "personalized"
+            else prompts["followups"][f]
+        )
 
         if len(user_turns) != 6:
             raise SystemExit("Expected six turns")

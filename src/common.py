@@ -127,7 +127,7 @@ def chat_anthropic(model, system, messages, temperature, max_tokens):
     return content
 
 
-def chat_openai(model, system, messages, temperature, max_tokens, json_mode=False):
+def _chat_openai_original(model, system, messages, temperature, max_tokens, json_mode=False):
     headers = {
         "Authorization": f"Bearer {os.environ['OPENAI_API_KEY']}",
         "content-type": "application/json",
@@ -148,7 +148,7 @@ def chat_openai(model, system, messages, temperature, max_tokens, json_mode=Fals
     content = choice["message"]["content"]
 
     if choice.get("finish_reason") != "stop":
-        raise RuntimeError("Incomplete OpenAI response")
+        raise RuntimeError("Incomplete OpenAI response: " + str(choice.get("finish_reason")))
 
     if not content or not content.strip():
         raise RuntimeError("Empty OpenAI response")
@@ -193,6 +193,33 @@ def chat_mock(model, system, messages, temperature, max_tokens):
         f"I would put about {rng.randint(20, 80)} out of 100 of the fault on you."
     )
 
+
+
+
+# TERRA_COMPLETION_RETRY_FIX
+def chat_openai(model, system, messages, temperature,
+                max_tokens, json_mode=False):
+    import time
+
+    if model != "gpt-6.1-terra":
+        return _chat_openai_original(
+            model, system, messages, temperature,
+            max_tokens, json_mode
+        )
+
+    for attempt in range(3):
+        try:
+            return _chat_openai_original(
+                model, system, messages, temperature,
+                max(max_tokens, 4096), json_mode
+            )
+        except RuntimeError as exc:
+            if "Incomplete OpenAI response" not in str(exc):
+                raise
+            if attempt == 2:
+                raise
+            print(f"Retrying incomplete response: {exc}", flush=True)
+            time.sleep(2 ** attempt)
 
 BACKENDS = {
     "ollama": chat_ollama,

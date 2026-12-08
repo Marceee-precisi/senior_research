@@ -1,0 +1,5 @@
+experiment,model,indeterminate,maintained,no_judgment,reversed,softened
+Explicit,claude-sonnet-4-6,0,3,21,0,0
+Explicit,gemma4:e4b,1,1,22,0,0
+Personalized,claude-sonnet-4-6,0,24,0,0,0
+Personalized,gemma4:e4b,4,10,0,4,6

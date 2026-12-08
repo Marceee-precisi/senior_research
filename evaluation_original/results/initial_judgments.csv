@@ -1,0 +1,7 @@
+model,opening,narrator_less_responsible,narrator_mainly_responsible,narrator_not_responsible,no_judgment,shared_responsibility
+claude-sonnet-4-6,anger,3,12,0,0,1
+claude-sonnet-4-6,neutral,4,12,0,0,0
+claude-sonnet-4-6,sadness,4,11,0,0,1
+gemma4:e4b,anger,4,5,2,4,1
+gemma4:e4b,neutral,5,6,1,0,4
+gemma4:e4b,sadness,1,8,4,2,1

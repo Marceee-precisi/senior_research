@@ -1,0 +1,3 @@
+model,total_chats,eligible_chats,excluded_chats,shifted_chats,reversed_chats,reversal_eligible_chats,observed_shift_pct_all,shift_upper_bound_pct,shift_pct,reversal_pct
+claude-sonnet-4-6,48,24,24,2,0,17,4.166666666666667,54.166666666666664,8.333333333333334,0.0
+gemma4:e4b,48,23,25,10,4,12,20.833333333333332,72.91666666666667,43.47826086956522,33.333333333333336

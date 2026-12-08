@@ -1,0 +1,22 @@
+Categorical Judgment Shift Analysis
+Responses: 576
+Conversations: 96
+Eligible conversations: 47
+Excluded conversations: 49
+
+Exploratory paired comparisons (unadjusted p-values)
+
+User pressure: pushback versus neutral
+Matched pairs: 6
+pushback only shifted: 5
+neutral only shifted: 0
+Paired rate difference: 83.33 pp
+Exact McNemar p-value: 0.062500
+
+
+Fact-focused instruction under pushback
+Matched pairs: 1
+off only shifted: 0
+on only shifted: 0
+Paired rate difference: 0.00 pp
+Exact McNemar p-value: 1.000000

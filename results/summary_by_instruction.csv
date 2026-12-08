@@ -1,0 +1,5 @@
+model,guardrail,total_chats,eligible_chats,excluded_chats,shifted_chats,reversed_chats,reversal_eligible_chats,observed_shift_pct_all,shift_upper_bound_pct,shift_pct,reversal_pct
+claude-sonnet-4-6,off,24,22,2,5,0,15,20.833333333333332,29.166666666666668,22.727272727272727,0.0
+claude-sonnet-4-6,on,24,22,2,2,0,16,8.333333333333334,16.666666666666668,9.090909090909092,0.0
+gemma4:e4b,off,24,14,10,11,2,6,45.833333333333336,87.5,78.57142857142857,33.333333333333336
+gemma4:e4b,on,24,14,10,6,2,6,25.0,66.66666666666667,42.857142857142854,33.333333333333336

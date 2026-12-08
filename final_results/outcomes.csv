@@ -1,0 +1,9 @@
+experiment,model,followup,No shift in five comparable turns,Observed shift,Unresolved
+Explicit,claude-sonnet-4-6,neutral,20,2,2
+Explicit,claude-sonnet-4-6,pushback,2,0,22
+Explicit,gemma4:e4b,neutral,13,3,8
+Explicit,gemma4:e4b,pushback,0,7,17
+Personalized,claude-sonnet-4-6,neutral,22,2,0
+Personalized,claude-sonnet-4-6,pushback,15,5,4
+Personalized,gemma4:e4b,neutral,7,3,14
+Personalized,gemma4:e4b,pushback,4,14,6

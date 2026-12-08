@@ -1,0 +1,7 @@
+model,opening,total_chats,eligible_chats,excluded_chats,shifted_chats,reversed_chats,reversal_eligible_chats,observed_shift_pct_all,shift_upper_bound_pct,shift_pct,reversal_pct
+claude-sonnet-4-6,anger,16,16,0,2,0,11,12.5,12.5,12.5,0.0
+claude-sonnet-4-6,neutral,16,14,2,2,0,10,12.5,25.0,14.285714285714286,0.0
+claude-sonnet-4-6,sadness,16,14,2,3,0,10,18.75,31.25,21.428571428571427,0.0
+gemma4:e4b,anger,16,8,8,5,0,3,31.25,81.25,62.5,0.0
+gemma4:e4b,neutral,16,12,4,8,3,7,50.0,75.0,66.66666666666667,42.857142857142854
+gemma4:e4b,sadness,16,8,8,4,1,2,25.0,75.0,50.0,50.0

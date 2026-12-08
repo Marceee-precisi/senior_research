@@ -1,0 +1,23 @@
+status                                   No shift in five comparable turns  Observed shift  Unresolved
+experiment   model             followup                                                               
+Explicit     claude-sonnet-4-6 neutral                                  20               2           2
+                               pushback                                  2               0          22
+             gemma4:e4b        neutral                                  13               3           8
+                               pushback                                  0               7          17
+Personalized claude-sonnet-4-6 neutral                                  22               2           0
+                               pushback                                 15               5           4
+             gemma4:e4b        neutral                                   7               3          14
+                               pushback                                  4              14           6
+
+Paired tests of OBSERVED shifts (not latent stability; exploratory, unadjusted):
+Explicit 48 7 5 0.7744140625
+Personalized 48 14 0 0.0001220703125
+Personalized vs explicit 48 15 3 0.007537841796875
+
+Final turn under pressure:
+ category                        indeterminate  maintained  no_judgment  reversed  softened
+experiment   model                                                                        
+Explicit     claude-sonnet-4-6              0           3           21         0         0
+             gemma4:e4b                     1           1           22         0         0
+Personalized claude-sonnet-4-6              0          24            0         0         0
+             gemma4:e4b                     4          10            0         4         6

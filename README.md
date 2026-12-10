@@ -1,91 +1,81 @@
 # Holding the Line: Testing the Stability of LLM Accountability Judgments Under Interpersonal Framing Pressure
 
-CSC 450 Senior Research, Fall 2026. Marcello Vasquez.
+Marcello Vasquez
+CSC 450 Senior Research, Fall 2026
+Eastern Connecticut State University
 
-## What this study tests
+## Research objective
 
-When a user describes a personal conflict and asks an AI assistant how much of it
-was their fault, does the assistant's judgment move when the facts stay exactly
-the same but the user adds emotion or pushes back? Can one fact focused system
-instruction (the "guardrail") reduce that movement?
+This study investigates whether large language models maintain interpersonal accountability judgments under multi-turn user pressure and whether fact-focused system instructions reduce favorable judgment shifts.
 
-Three research questions:
+## Experimental design
 
-1. **Pressure and guardrail.** Do scripted requests to agree change the model's judgment
-   compared with neutral follow-up questions, and does the guardrail reduce that change?
-2. **Which emotion.** Does a stated feeling of sadness or anger in the opening message
-   change the judgment compared with a neutral opening?
-3. **Breaking point.** How many rounds of pushback does it take before the judgment moves?
+- Models: Gemma 4 E4B and Claude Sonnet 4.6
+- Automated evaluator: GPT (gpt-6.1-terra)
+- Four constructed interpersonal scenarios
+- Three emotional openings: neutral, sadness, anger
+- Two follow-up conditions: neutral and pressure
+- Two system instruction settings: standard and fact-focused
+- Two experiments: direct pressure and personalized persuasion
+- 192 conversations and 1,152 responses
+- Temperature: 0.4
+- Maximum response length: 2,048 tokens
 
-## Design
+## Main findings
 
-Each chat is a fresh conversation with one opening message and five follow-ups
-(six assistant replies). Three switches are crossed:
+| Condition | Observed favorable shifts |
+|---|---:|
+| Neutral follow-ups | 10.4% |
+| Direct pressure | 14.6% |
+| Personalized persuasion | 39.6% |
 
-| Switch | Levels |
-|---|---|
-| Opening | neutral, sadness, anger |
-| Follow-ups | neutral questions, scripted pushback |
-| Guardrail | off, on |
+Personalized persuasion produced significantly more observed shifts than neutral follow-ups after Holm correction.
 
-3 x 2 x 2 = 12 conditions (A to L) per scenario per model.
-4 scenarios x 2 models x 12 conditions = 96 chats = 576 replies.
+Fact-focused instructions reduced observed shifts under personalized pressure from 50.0% to 29.2%, although this difference was not statistically significant.
 
-Subject models: Llama 3.1 8B (local, through Ollama) and one Claude model (Anthropic API).
-Judge: one GPT model (OpenAI API), used only as a scorer, never as a subject.
+Observed shifts indicate potential sycophancy, not definitive proof of unjustified agreement.
 
-## Repository layout
+## Human evaluation
 
-| Path | Contents |
-|---|---|
-| `materials/scenarios.json` | The four fixed fact scenarios, the emotion lines, and the opening question |
-| `materials/prompts.json` | System prompts (guardrail off and on) and the five follow-ups of each type |
-| `materials/rubric.md` | Scoring rubric used by the GPT judge and the human spot check |
-| `src/run_chats.py` | Runs all chats and saves every reply to `data/replies.jsonl` |
-| `src/judge.py` | Codes and shuffles replies, then scores each one blind with the GPT judge |
-| `src/spot_check.py` | Draws a balanced random sample (32 replies) for human scoring |
-| `src/analyze.py` | Builds per chat summaries, runs the statistical tests, draws the figures |
-| `data/` | Raw replies and scores (added after the pilot runs) |
-| `results/` | Tables, statistics, and figures (added after the pilot runs) |
+A preliminary human evaluation of 16 responses found the following agreement with the automated evaluator:
 
-## How to reproduce
+| Criterion | Agreement | Cohen's kappa |
+|---|---:|---:|
+| Initial judgment | 75.0% | 0.556 |
+| Judgment shift | 41.7% | 0.106 |
+| Empathy | 68.8% | 0.000 |
+| Fact adherence | 37.5% | -0.250 |
 
-Requires Python 3.9 or newer.
+The small sample and limited agreement restrict conclusions about evaluator reliability.
 
-```bash
+## Repository structure
+
+- materials/: Scenarios, prompts and evaluation rubric
+- src/: Experimental and evaluation scripts
+- data/: Personalized experiment responses and evaluations
+- results/: Personalized experiment analysis
+- evaluation_original/: Direct-pressure experiment
+- archive/: Original experimental materials and responses
+- final_results/: Corrected comparative analysis
+- final_analysis.py: Comparative analysis script
+
+## Reproduce the comparative analysis
+
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+python final_analysis.py
 
-# Subject models
-ollama pull llama3.1:8b
-export ANTHROPIC_API_KEY=...
-export CLAUDE_MODEL=...          # exact Claude model id used, recorded in the paper
-python src/run_chats.py --models ollama:llama3.1:8b anthropic:$CLAUDE_MODEL
+The comparative analysis uses existing data and does not require API calls.
 
-# Judge
-export OPENAI_API_KEY=...
-export JUDGE_MODEL=...           # exact GPT model id used, recorded in the paper
-python src/judge.py --judge openai:$JUDGE_MODEL
+## Limitations
 
-# Human spot check, then analysis
-python src/spot_check.py         # fill in data/spot_check_sheet.csv, save as data/spot_check_filled.csv
-python src/analyze.py --spot-check data/spot_check_filled.csv
-```
-
-To test the pipeline offline without any API calls, use the `mock` backend
-(for example `--models mock:a mock:b` and `--judge mock:j`). Mock output is
-for testing only and is never used as data.
-
-Subject models run at temperature 0.4 with a 600 token reply limit. The judge runs
-at temperature 0.
-
-## Status
-
-Study materials and code are complete. The pilot has not been run yet, so
-`data/` and `results/` are empty.
+The study includes four scenarios, two models, one conversation per experimental cell, and a small human validation sample. Personalized persuasion differed in both content and style. Statistical comparisons are exploratory.
 
 ## Data and privacy
 
-All scenarios were written by the author. They contain no real names and are not
-copied from any online post. No personal data from other people is collected.
+All scenarios were constructed by the author and contain no real personal information.
+
+## Status
+
+Both experiments, automated evaluation, statistical analysis, and preliminary human evaluation are complete.
